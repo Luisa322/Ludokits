@@ -7,8 +7,15 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { CATEGORIES, PRODUCTS } from '../data/catalog';
-import { CategoryId, OriginalVideoItem, VideoAspectRatio } from '../types/catalog';
+import { CATEGORIES, PRODUCTS as STATIC_PRODUCTS } from '../data/catalog';
+import {
+  CategoryId,
+  CmsPublishStatus,
+  OriginalVideoItem,
+  Product,
+  VideoAspectRatio,
+} from '../types/catalog';
+import { uploadCmsMedia } from '../utils/cmsApi';
 import { parseExternalVideoUrl } from '../utils/videoEmbed';
 import {
   getAspectRatioCssValue,
@@ -20,15 +27,13 @@ import { ResolvedOriginalVideo } from './VideoGalleryPlayer';
 export interface VideoSavePayload {
   existingId?: string;
   item: OriginalVideoItem;
-  videoBlob?: Blob;
-  thumbnailBlob?: Blob;
-  keepExistingVideoBlob?: boolean;
-  keepExistingThumbnailBlob?: boolean;
 }
 
 interface VideoUploadModalProps {
   isOpen: boolean;
   editingVideo: ResolvedOriginalVideo | null;
+  authToken: string;
+  products?: Product[];
   onClose: () => void;
   onSave: (payload: VideoSavePayload) => Promise<void>;
 }
@@ -44,6 +49,8 @@ const ASPECT_OPTIONS: { value: VideoAspectRatio; label: string }[] = [
 export function VideoUploadModal({
   isOpen,
   editingVideo,
+  authToken,
+  products = STATIC_PRODUCTS,
   onClose,
   onSave,
 }: VideoUploadModalProps) {
@@ -59,9 +66,12 @@ export function VideoUploadModal({
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>('auto');
   const [productCode, setProductCode] = useState('');
   const [externalUrl, setExternalUrl] = useState('');
+  const [status, setStatus] = useState<CmsPublishStatus>('published');
+  const [featured, setFeatured] = useState(false);
 
-  const [selectedVideoBlob, setSelectedVideoBlob] = useState<Blob | undefined>();
+  const [selectedVideoFile, setSelectedVideoFile] = useState<File | undefined>();
   const [selectedVideoName, setSelectedVideoName] = useState<string>('');
+  const [existingVideoUrl, setExistingVideoUrl] = useState<string | undefined>();
   const [intrinsicSize, setIntrinsicSize] = useState<{
     width: number;
     height: number;
@@ -72,9 +82,9 @@ export function VideoUploadModal({
   }>({});
 
   const [selectedThumbBlob, setSelectedThumbBlob] = useState<Blob | undefined>();
+  const [selectedThumbName, setSelectedThumbName] = useState<string>('thumb.jpg');
+  const [existingThumbUrl, setExistingThumbUrl] = useState<string | undefined>();
   const [thumbPreviewUrl, setThumbPreviewUrl] = useState<string | undefined>();
-  const [keepExistingVideo, setKeepExistingVideo] = useState(false);
-  const [keepExistingThumb, setKeepExistingThumb] = useState(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -85,10 +95,10 @@ export function VideoUploadModal({
     if (!isOpen) return;
 
     if (editingVideo) {
-      const hasUrlSource =
-        editingVideo.sourceType === 'external-url' ||
-        editingVideo.sourceType === 'static';
-      setInputMode(hasUrlSource ? 'url' : 'file');
+      const isUploadedFile =
+        editingVideo.sourceType === 'local-file' ||
+        Boolean(editingVideo.videoUrl?.startsWith('/cms-media/'));
+      setInputMode(isUploadedFile ? 'file' : 'url');
       setTitle(editingVideo.title);
       setSummary(editingVideo.summary);
       setCategoryId(editingVideo.categoryId);
@@ -96,11 +106,13 @@ export function VideoUploadModal({
       setAspectRatio(editingVideo.aspectRatio);
       setProductCode(editingVideo.relatedProductCodes[0] ?? '');
       setExternalUrl(editingVideo.videoUrl ?? '');
-      setSelectedVideoBlob(undefined);
+      setStatus(editingVideo.status ?? 'published');
+      setFeatured(Boolean(editingVideo.featured));
+
+      setSelectedVideoFile(undefined);
+      setExistingVideoUrl(editingVideo.videoUrl);
       setSelectedVideoName(
-        editingVideo.sourceType === 'local-file'
-          ? 'Archivo de video actual guardado'
-          : ''
+        editingVideo.videoUrl ? 'Archivo de video actual en el CMS' : ''
       );
       setIntrinsicSize(
         editingVideo.intrinsicWidth && editingVideo.intrinsicHeight
@@ -114,12 +126,14 @@ export function VideoUploadModal({
         seconds: editingVideo.durationSeconds,
         label: editingVideo.durationLabel,
       });
+
       setSelectedThumbBlob(undefined);
+      setExistingThumbUrl(
+        editingVideo.resolvedThumbnailUrl ?? editingVideo.thumbnailUrl
+      );
       setThumbPreviewUrl(
         editingVideo.resolvedThumbnailUrl ?? editingVideo.thumbnailUrl
       );
-      setKeepExistingVideo(editingVideo.sourceType === 'local-file');
-      setKeepExistingThumb(Boolean(editingVideo.resolvedThumbnailUrl));
     } else {
       setInputMode('file');
       setTitle('');
@@ -129,14 +143,16 @@ export function VideoUploadModal({
       setAspectRatio('auto');
       setProductCode('');
       setExternalUrl('');
-      setSelectedVideoBlob(undefined);
+      setStatus('published');
+      setFeatured(false);
+      setSelectedVideoFile(undefined);
+      setExistingVideoUrl(undefined);
       setSelectedVideoName('');
       setIntrinsicSize(null);
       setDurationInfo({});
       setSelectedThumbBlob(undefined);
+      setExistingThumbUrl(undefined);
       setThumbPreviewUrl(undefined);
-      setKeepExistingVideo(false);
-      setKeepExistingThumb(false);
     }
     setErrorMessage(null);
   }, [isOpen, editingVideo]);
@@ -150,7 +166,6 @@ export function VideoUploadModal({
     return () => window.removeEventListener('keydown', handleEsc);
   }, [isOpen, onClose]);
 
-  // Cleanup temporary preview ObjectURL when changed
   useEffect(() => {
     return () => {
       if (thumbPreviewUrl && thumbPreviewUrl.startsWith('blob:')) {
@@ -162,7 +177,10 @@ export function VideoUploadModal({
   if (!isOpen) return null;
 
   const processVideoFile = async (file: File) => {
-    if (!file.type.startsWith('video/') && !/\.(mp4|mov|webm|m4v)$/i.test(file.name)) {
+    if (
+      !file.type.startsWith('video/') &&
+      !/\.(mp4|mov|webm|m4v)$/i.test(file.name)
+    ) {
       setErrorMessage(
         'Selecciona un archivo de video válido (MP4, MOV, WebM o M4V).'
       );
@@ -174,9 +192,8 @@ export function VideoUploadModal({
 
     try {
       const info = await inspectVideoBlob(file);
-      setSelectedVideoBlob(file);
+      setSelectedVideoFile(file);
       setSelectedVideoName(file.name);
-      setKeepExistingVideo(false);
       setIntrinsicSize({ width: info.width, height: info.height });
       setDurationInfo({
         seconds: info.durationSeconds,
@@ -190,15 +207,13 @@ export function VideoUploadModal({
           .replace(/[-_]+/g, ' ')
           .trim();
         if (cleanBase) {
-          setTitle(
-            cleanBase.charAt(0).toUpperCase() + cleanBase.slice(1)
-          );
+          setTitle(cleanBase.charAt(0).toUpperCase() + cleanBase.slice(1));
         }
       }
 
       if (info.thumbnailBlob && !selectedThumbBlob) {
         setSelectedThumbBlob(info.thumbnailBlob);
-        setKeepExistingThumb(false);
+        setSelectedThumbName('poster.jpg');
         const preview = URL.createObjectURL(info.thumbnailBlob);
         setThumbPreviewUrl((prev) => {
           if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
@@ -237,7 +252,7 @@ export function VideoUploadModal({
     }
     setErrorMessage(null);
     setSelectedThumbBlob(file);
-    setKeepExistingThumb(false);
+    setSelectedThumbName(file.name);
     const preview = URL.createObjectURL(file);
     setThumbPreviewUrl((prev) => {
       if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
@@ -255,76 +270,91 @@ export function VideoUploadModal({
       return;
     }
 
-    let sourceType: OriginalVideoItem['sourceType'] = 'local-file';
-    let cleanUrl: string | undefined;
+    let sourceType: OriginalVideoItem['sourceType'] = 'static';
+    let finalVideoUrl = existingVideoUrl;
     let finalAspect = aspectRatio;
 
     if (inputMode === 'file') {
-      if (!selectedVideoBlob && !keepExistingVideo) {
+      if (!selectedVideoFile && !existingVideoUrl) {
         setErrorMessage(
           'Selecciona o arrastra tu archivo de video antes de guardar.'
         );
         return;
       }
-      sourceType = 'local-file';
+      sourceType = 'static';
     } else {
       const parsed = parseExternalVideoUrl(externalUrl);
       if (parsed.kind === 'invalid') {
         setErrorMessage(parsed.reason);
         return;
       }
-      cleanUrl = parsed.originalUrl;
-      sourceType = cleanUrl.startsWith('/') ? 'static' : 'external-url';
+      finalVideoUrl = parsed.originalUrl;
+      sourceType = finalVideoUrl.startsWith('/') ? 'static' : 'external-url';
       if (finalAspect === 'auto') {
         finalAspect = parsed.suggestedAspect;
       }
     }
 
-    const matchedProduct = productCode
-      ? PRODUCTS.find((p) => p.code === productCode)
-      : undefined;
-
-    const id = editingVideo?.id ?? `ludokits-video-${Date.now()}`;
-    const item: OriginalVideoItem = {
-      id,
-      title: cleanTitle,
-      summary:
-        summary.trim() ||
-        'Experiencia real de juego y exploración con materiales LudoKits.',
-      categoryId,
-      stageLabel: stageLabel.trim() || 'Todas las edades',
-      aspectRatio: finalAspect,
-      intrinsicWidth: intrinsicSize?.width,
-      intrinsicHeight: intrinsicSize?.height,
-      durationSeconds: durationInfo.seconds,
-      durationLabel: durationInfo.label,
-      videoUrl: cleanUrl,
-      thumbnailUrl:
-        inputMode === 'url' && editingVideo?.thumbnailUrl
-          ? editingVideo.thumbnailUrl
-          : undefined,
-      thumbnailAlt: cleanTitle,
-      relatedProductCodes: matchedProduct ? [matchedProduct.code] : [],
-      sourceType,
-      createdAt: editingVideo?.createdAt ?? Date.now(),
-    };
-
     setIsSaving(true);
     try {
+      if (inputMode === 'file' && selectedVideoFile) {
+        finalVideoUrl = await uploadCmsMedia(
+          authToken,
+          selectedVideoFile,
+          'video',
+          selectedVideoFile.name
+        );
+      }
+
+      let finalThumbUrl = existingThumbUrl;
+      if (selectedThumbBlob) {
+        finalThumbUrl = await uploadCmsMedia(
+          authToken,
+          selectedThumbBlob,
+          'image',
+          selectedThumbName
+        );
+      }
+
+      const matchedProduct = productCode
+        ? products.find((p) => p.code === productCode)
+        : undefined;
+
+      const id = editingVideo?.id ?? `ludokits-video-${Date.now()}`;
+      const item: OriginalVideoItem = {
+        id,
+        title: cleanTitle,
+        summary:
+          summary.trim() ||
+          'Experiencia real de juego y exploración con materiales LudoKits.',
+        categoryId,
+        stageLabel: stageLabel.trim() || 'Todas las edades',
+        aspectRatio: finalAspect,
+        intrinsicWidth: intrinsicSize?.width,
+        intrinsicHeight: intrinsicSize?.height,
+        durationSeconds: durationInfo.seconds,
+        durationLabel: durationInfo.label,
+        videoUrl: finalVideoUrl,
+        thumbnailUrl: finalThumbUrl,
+        thumbnailAlt: cleanTitle,
+        relatedProductCodes: matchedProduct ? [matchedProduct.code] : [],
+        sourceType,
+        createdAt: editingVideo?.createdAt ?? Date.now(),
+        status,
+        featured,
+        sortOrder: editingVideo?.sortOrder,
+      };
+
       await onSave({
         existingId: editingVideo?.id,
         item,
-        videoBlob: inputMode === 'file' ? selectedVideoBlob : undefined,
-        thumbnailBlob: selectedThumbBlob,
-        keepExistingVideoBlob: inputMode === 'file' && keepExistingVideo,
-        keepExistingThumbnailBlob: keepExistingThumb,
       });
       onClose();
     } catch (err) {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : 'No pudimos guardar el video en este navegador.'
+          : 'No pudimos guardar el video en el CMS.'
       );
     } finally {
       setIsSaving(false);
@@ -348,7 +378,6 @@ export function VideoUploadModal({
       }}
     >
       <div className="bg-[#FDFBF6] border border-[#D9C7B4] rounded-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto shadow-xl">
-        {/* Header */}
         <div className="sticky top-0 z-10 bg-[#FDFBF6]/95 backdrop-blur-xs px-5 sm:px-6 py-4 border-b border-[#D9C7B4]/70 flex items-center justify-between gap-4">
           <div>
             <h2
@@ -356,11 +385,11 @@ export function VideoUploadModal({
               className="font-editorial text-xl sm:text-2xl font-semibold text-[#2D312C]"
             >
               {isEditing
-                ? 'Actualizar o reemplazar video'
-                : 'Incorporar video original'}
+                ? 'Actualizar o reemplazar video en el CMS'
+                : 'Subir video al CMS de LudoKits'}
             </h2>
             <p className="text-xs sm:text-sm text-[#33352F]/75 mt-0.5">
-              Conserva la proporción real de cada grabación, incluidos tus videos verticales 9:16.
+              Se guarda en el servidor manteniendo su proporción original (9:16, 4:5, 1:1 o 16:9).
             </p>
           </div>
 
@@ -375,7 +404,6 @@ export function VideoUploadModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-6">
-          {/* Source Selector Tabs */}
           <div className="inline-flex p-1 bg-[#F4F0E8] border border-[#D9C7B4]/80 rounded-xl gap-1">
             <button
               type="button"
@@ -400,12 +428,11 @@ export function VideoUploadModal({
               }`}
             >
               <LinkIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Ruta /videos o enlace</span>
+              <span>Enlace o ruta</span>
             </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-            {/* Left: Upload / URL & Thumbnail */}
             <div className="md:col-span-5 space-y-4">
               {inputMode === 'file' ? (
                 <label
@@ -453,7 +480,7 @@ export function VideoUploadModal({
                     htmlFor="video-url-input"
                     className="block text-xs font-semibold text-[#2D312C] mb-1.5"
                   >
-                    Ruta local (/videos/archivo.mp4) o enlace *
+                    Ruta (/videos/archivo.mp4) o enlace *
                   </label>
                   <input
                     id="video-url-input"
@@ -523,7 +550,6 @@ export function VideoUploadModal({
               </div>
             </div>
 
-            {/* Right: Video Metadata Fields */}
             <div className="md:col-span-7 space-y-4">
               <div>
                 <label
@@ -571,14 +597,14 @@ export function VideoUploadModal({
                     htmlFor="upload-video-stage"
                     className="block text-xs font-semibold text-[#2D312C] mb-1.5"
                   >
-                    Etapa sugerida
+                    Etapa o contexto
                   </label>
                   <input
                     id="upload-video-stage"
                     type="text"
                     value={stageLabel}
                     onChange={(e) => setStageLabel(e.target.value)}
-                    placeholder="Ej: 1 a 3 años"
+                    placeholder="Ej: Juego en familia"
                     className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F6] border border-[#D9C7B4] rounded-lg text-[#2D312C] placeholder:text-[#33352F]/45 focus:outline-none focus:border-[#3B5241]"
                   />
                 </div>
@@ -622,13 +648,45 @@ export function VideoUploadModal({
                     className="w-full px-3 py-2.5 text-sm bg-[#FAF9F6] border border-[#D9C7B4] rounded-lg text-[#2D312C] focus:outline-none focus:border-[#3B5241]"
                   >
                     <option value="">Ninguno en específico</option>
-                    {PRODUCTS.map((p) => (
+                    {products.map((p) => (
                       <option key={p.id} value={p.code}>
                         {p.code} · {p.name}
                       </option>
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-center">
+                <div>
+                  <label
+                    htmlFor="upload-video-status"
+                    className="block text-xs font-semibold text-[#2D312C] mb-1.5"
+                  >
+                    Estado de publicación
+                  </label>
+                  <select
+                    id="upload-video-status"
+                    value={status}
+                    onChange={(e) =>
+                      setStatus(e.target.value as CmsPublishStatus)
+                    }
+                    className="w-full px-3 py-2.5 text-sm bg-[#FAF9F6] border border-[#D9C7B4] rounded-lg text-[#2D312C] focus:outline-none focus:border-[#3B5241]"
+                  >
+                    <option value="published">Publicado (visible al público)</option>
+                    <option value="draft">Borrador (solo para ti)</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center gap-2.5 text-xs sm:text-sm text-[#2D312C] cursor-pointer sm:pt-5">
+                  <input
+                    type="checkbox"
+                    checked={featured}
+                    onChange={(e) => setFeatured(e.target.checked)}
+                    className="w-4 h-4 accent-[#3B5241]"
+                  />
+                  <span>Destacar video en la galería</span>
+                </label>
               </div>
 
               <div>
@@ -671,10 +729,10 @@ export function VideoUploadModal({
               className="px-5 py-2.5 text-xs sm:text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] disabled:opacity-50 rounded-lg transition-colors min-h-[44px] cursor-pointer"
             >
               {isSaving
-                ? 'Guardando...'
+                ? 'Subiendo y guardando...'
                 : isEditing
                   ? 'Guardar cambios'
-                  : 'Agregar a la galería'}
+                  : 'Guardar en el CMS'}
             </button>
           </div>
         </form>

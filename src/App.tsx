@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutModal, AboutTabId } from './components/AboutModal';
 import { AboutSection } from './components/AboutSection';
 import { AlliancesSection } from './components/AlliancesSection';
 import { CatalogSection } from './components/CatalogSection';
+import { CmsAuthModal } from './components/CmsAuthModal';
 import { ContactSection } from './components/ContactSection';
 import { FeaturedKitsSection } from './components/FeaturedKitsSection';
 import { Footer } from './components/Footer';
@@ -19,13 +20,33 @@ import { ProductModal } from './components/ProductModal';
 import { PurchaseAndFaqSection } from './components/PurchaseAndFaqSection';
 import { RevealSection } from './components/RevealSection';
 import { TipArticleModal } from './components/TipArticleModal';
+import { PRODUCTS as STATIC_PRODUCTS } from './data/catalog';
 import {
   CategoryId,
   InquiryItem,
+  OriginalVideoItem,
   PedagogicalTip,
   PriceVariant,
   Product,
+  ProductCmsData,
 } from './types/catalog';
+import {
+  CmsAuthStatus,
+  createCmsProduct,
+  createCmsVideo,
+  deleteCmsVideo,
+  deleteOrRestoreCmsProduct,
+  fetchCmsAdminState,
+  fetchCmsAuthStatus,
+  fetchCmsPublicState,
+  reorderCmsVideos,
+  updateCmsProduct,
+  updateCmsVideo,
+} from './utils/cmsApi';
+import {
+  EMPTY_PRODUCT_CMS_DATA,
+  mergeCatalogProducts,
+} from './utils/cmsProducts';
 
 const STORAGE_KEY = 'ludokits_inquiry_list_v1';
 
@@ -41,6 +62,73 @@ export default function App() {
   const [contactProfile, setContactProfile] = useState<
     'familia' | 'alianza' | 'profesional'
   >('familia');
+
+  // CMS Auth state (token kept strictly in React memory, never localStorage/sessionStorage)
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<CmsAuthStatus>({
+    isConfigured: true,
+    usesEnvPasscode: false,
+    authenticated: false,
+    ownerEmail: 'luinieto17@gmail.com',
+    adminEmail: null,
+  });
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'change-password'>('login');
+
+  // CMS Content State
+  const [cmsVideos, setCmsVideos] = useState<OriginalVideoItem[]>([]);
+  const [productCmsData, setProductCmsData] = useState<ProductCmsData>(
+    EMPTY_PRODUCT_CMS_DATA
+  );
+  const [isCmsLoaded, setIsCmsLoaded] = useState(false);
+
+  const loadCmsData = useCallback(async (token: string | null) => {
+    try {
+      const status = await fetchCmsAuthStatus(token);
+      setAuthStatus(status);
+      if (token && status.authenticated) {
+        const adminData = await fetchCmsAdminState(token);
+        setCmsVideos(adminData.videos);
+        setProductCmsData(adminData.products);
+      } else {
+        if (token && !status.authenticated) {
+          setAuthToken(null);
+        }
+        const publicData = await fetchCmsPublicState();
+        setCmsVideos(publicData.videos);
+        setProductCmsData(publicData.products);
+      }
+    } catch {
+      // Preserve static catalog seamlessly if offline
+    } finally {
+      setIsCmsLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCmsData(authToken);
+  }, [authToken, loadCmsData]);
+
+  const publicProducts = useMemo(
+    () =>
+      mergeCatalogProducts(STATIC_PRODUCTS, productCmsData, {
+        includeDrafts: false,
+      }),
+    [productCmsData]
+  );
+
+  const allCmsProducts = useMemo(
+    () =>
+      mergeCatalogProducts(STATIC_PRODUCTS, productCmsData, {
+        includeDrafts: true,
+      }),
+    [productCmsData]
+  );
+
+  const overriddenBaseIds = useMemo(
+    () => new Set(Object.keys(productCmsData.overrides ?? {})),
+    [productCmsData]
+  );
 
   const [inquiryItems, setInquiryItems] = useState<InquiryItem[]>(() => {
     try {
@@ -142,6 +230,109 @@ export default function App() {
     setIsAboutOpen(true);
   }, []);
 
+  // CMS Mutations (strictly owner-authenticated)
+  const handleSaveCmsVideo = useCallback(
+    async (item: OriginalVideoItem, existingId?: string) => {
+      if (!authToken) {
+        setAuthModalMode('login');
+        setIsAuthModalOpen(true);
+        throw new Error('Inicia sesión como administradora para guardar cambios.');
+      }
+      if (existingId) {
+        await updateCmsVideo(authToken, existingId, item);
+      } else {
+        await createCmsVideo(authToken, item);
+      }
+      await loadCmsData(authToken);
+    },
+    [authToken, loadCmsData]
+  );
+
+  const handleDeleteCmsVideo = useCallback(
+    async (videoId: string) => {
+      if (!authToken) return;
+      await deleteCmsVideo(authToken, videoId);
+      await loadCmsData(authToken);
+    },
+    [authToken, loadCmsData]
+  );
+
+  const handleReorderCmsVideos = useCallback(
+    async (orderedIds: string[]) => {
+      if (!authToken) return;
+      const updated = await reorderCmsVideos(authToken, orderedIds);
+      setCmsVideos(updated);
+    },
+    [authToken]
+  );
+
+  const handleSaveCmsProduct = useCallback(
+    async (payload: Omit<Product, 'id'>, existingId?: string) => {
+      if (!authToken) {
+        setAuthModalMode('login');
+        setIsAuthModalOpen(true);
+        throw new Error('Inicia sesión como administradora para guardar productos.');
+      }
+      if (existingId) {
+        const nextProducts = await updateCmsProduct(authToken, existingId, payload);
+        setProductCmsData(nextProducts);
+      } else {
+        const result = await createCmsProduct(authToken, payload);
+        setProductCmsData(result.products);
+      }
+    },
+    [authToken]
+  );
+
+  const handleToggleCmsProductStatus = useCallback(
+    async (product: Product) => {
+      if (!authToken) return;
+      const nextStatus = product.status === 'draft' ? 'published' : 'draft';
+      const nextProducts = await updateCmsProduct(authToken, product.id, {
+        status: nextStatus,
+      });
+      setProductCmsData(nextProducts);
+    },
+    [authToken]
+  );
+
+  const handleToggleCmsProductFeatured = useCallback(
+    async (product: Product) => {
+      if (!authToken) return;
+      const nextProducts = await updateCmsProduct(authToken, product.id, {
+        isFeaturedKit: !product.isFeaturedKit,
+      });
+      setProductCmsData(nextProducts);
+    },
+    [authToken]
+  );
+
+  const handleDeleteOrRestoreCmsProduct = useCallback(
+    async (product: Product, mode: 'hide' | 'restore') => {
+      if (!authToken) return;
+      const nextProducts = await deleteOrRestoreCmsProduct(
+        authToken,
+        product.id,
+        mode
+      );
+      setProductCmsData(nextProducts);
+    },
+    [authToken]
+  );
+
+  const isAdminAuthenticated = Boolean(authToken && authStatus.authenticated);
+
+  const handleOpenCmsFromFooter = useCallback(() => {
+    if (isAdminAuthenticated) {
+      document
+        .getElementById('videos-consejos')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      setAuthModalMode('login');
+      setIsAuthModalOpen(true);
+    }
+  }, [isAdminAuthenticated]);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FDFBF6] text-[#33352F]">
       <a
@@ -162,6 +353,7 @@ export default function App() {
 
         <RevealSection>
           <FeaturedKitsSection
+            products={publicProducts}
             onSelectProduct={setSelectedProduct}
             onAddToInquiry={(product) => handleAddToInquiry(product)}
           />
@@ -169,6 +361,7 @@ export default function App() {
 
         <RevealSection>
           <CatalogSection
+            products={publicProducts}
             selectedCategory={selectedCategory}
             onCategoryChange={setSelectedCategory}
             onSelectProduct={setSelectedProduct}
@@ -183,6 +376,33 @@ export default function App() {
             requestedVideoId={requestedVideoId}
             onHandledVideoRequest={() => setRequestedVideoId(null)}
             onAvailableVideoTipIdsChange={setAvailableVideoTipIds}
+            cmsVideos={cmsVideos}
+            products={publicProducts}
+            allCmsProducts={allCmsProducts}
+            overriddenBaseIds={overriddenBaseIds}
+            isCmsLoaded={isCmsLoaded}
+            isAdminAuthenticated={isAdminAuthenticated}
+            adminEmail={authStatus.adminEmail ?? authStatus.ownerEmail}
+            usesEnvPasscode={authStatus.usesEnvPasscode}
+            authToken={authToken}
+            onOpenAdminLogin={() => {
+              setAuthModalMode('login');
+              setIsAuthModalOpen(true);
+            }}
+            onOpenChangePassword={() => {
+              setAuthModalMode('change-password');
+              setIsAuthModalOpen(true);
+            }}
+            onLogoutAdmin={() => {
+              setAuthToken(null);
+            }}
+            onSaveCmsVideo={handleSaveCmsVideo}
+            onDeleteCmsVideo={handleDeleteCmsVideo}
+            onReorderCmsVideos={handleReorderCmsVideos}
+            onSaveCmsProduct={handleSaveCmsProduct}
+            onToggleCmsProductStatus={handleToggleCmsProductStatus}
+            onToggleCmsProductFeatured={handleToggleCmsProductFeatured}
+            onDeleteOrRestoreCmsProduct={handleDeleteOrRestoreCmsProduct}
           />
         </RevealSection>
 
@@ -203,7 +423,11 @@ export default function App() {
         </RevealSection>
       </main>
 
-      <Footer onOpenAbout={handleOpenAbout} />
+      <Footer
+        onOpenAbout={handleOpenAbout}
+        onOpenCmsAccess={handleOpenCmsFromFooter}
+        isAdminAuthenticated={isAdminAuthenticated}
+      />
 
       <AboutModal
         isOpen={isAboutOpen}
@@ -213,6 +437,7 @@ export default function App() {
 
       <ProductModal
         product={selectedProduct}
+        products={publicProducts}
         onClose={() => setSelectedProduct(null)}
         onSelectProduct={setSelectedProduct}
         onAddToInquiry={handleAddToInquiry}
@@ -220,6 +445,7 @@ export default function App() {
 
       <TipArticleModal
         tip={selectedTip}
+        products={publicProducts}
         onClose={() => setSelectedTip(null)}
         onSelectProduct={(product) => {
           setSelectedTip(null);
@@ -239,6 +465,23 @@ export default function App() {
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearAll={handleClearAll}
+      />
+
+      <CmsAuthModal
+        isOpen={isAuthModalOpen}
+        authStatus={authStatus}
+        authToken={authToken}
+        initialMode={authModalMode}
+        onClose={() => setIsAuthModalOpen(false)}
+        onAuthenticated={(token, email) => {
+          setAuthToken(token);
+          setAuthStatus((prev) => ({
+            ...prev,
+            isConfigured: true,
+            authenticated: true,
+            adminEmail: email,
+          }));
+        }}
       />
     </div>
   );

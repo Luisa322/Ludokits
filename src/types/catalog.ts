@@ -22,6 +22,8 @@ export interface PriceVariant {
   price: number;
 }
 
+export type CmsPublishStatus = 'published' | 'draft';
+
 export interface Product {
   id: string;
   code: string;
@@ -42,6 +44,9 @@ export interface Product {
   image: string;
   gallery?: string[];
   imageAlt: string;
+  status?: CmsPublishStatus;
+  isCustom?: boolean;
+  updatedAt?: number;
 }
 
 export interface InquiryItem {
@@ -92,14 +97,25 @@ export interface OriginalVideoItem {
   intrinsicHeight?: number;
   durationSeconds?: number;
   durationLabel?: string;
-  /** Static file path (/videos/...) or external URL (.mp4, YouTube, Vimeo) */
+  /** Static file path (/videos/... or /cms-media/...) or external URL (.mp4, YouTube, Vimeo) */
   videoUrl?: string;
-  /** Optional custom cover image path (/videos/...) or image URL */
+  /** Optional custom cover image path (/videos/... or /cms-media/...) or image URL */
   thumbnailUrl?: string;
   thumbnailAlt?: string;
   relatedTipId?: string;
   relatedProductCodes: string[];
   sourceType: VideoSourceType;
   createdAt: number;
+  updatedAt?: number;
+  status?: CmsPublishStatus;
+  featured?: boolean;
+  sortOrder?: number;
 }
+
+export interface ProductCmsData {
+  overrides: Record<string, Partial<Product>>;
+  customProducts: Product[];
+  hiddenIds: string[];
+}
+
 

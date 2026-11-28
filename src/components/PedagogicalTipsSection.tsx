@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ExternalLink,
   Film,
+  Lock,
   MessageCircle,
   Pencil,
   Play,
   Plus,
   Trash2,
-  Upload,
 } from 'lucide-react';
-import { BRAND_INFO, CATEGORIES, PRODUCTS } from '../data/catalog';
+import { BRAND_INFO, CATEGORIES } from '../data/catalog';
 import { PEDAGOGICAL_TIPS } from '../data/pedagogicalTips';
 import { ORIGINAL_VIDEOS } from '../data/pedagogicalVideos';
 import {
@@ -23,14 +23,10 @@ import {
   getAspectRatioCssValue,
   getAspectRatioLabel,
 } from '../utils/videoMetadata';
-import {
-  deleteStoredVideo,
-  getAllStoredVideos,
-  saveStoredVideo,
-  StoredVideoRecord,
-} from '../utils/videoStorage';
 import { buildProductWhatsAppUrl } from '../utils/whatsapp';
 import { CategoryIcon } from './CategoryIcon';
+import { CmsWorkspacePanel } from './CmsWorkspacePanel';
+import { ProductCmsModal } from './ProductCmsModal';
 import { ProductImage } from './ProductImage';
 import {
   ResolvedOriginalVideo,
@@ -44,6 +40,34 @@ interface PedagogicalTipsSectionProps {
   requestedVideoId?: string | null;
   onHandledVideoRequest?: () => void;
   onAvailableVideoTipIdsChange?: (tipIds: string[]) => void;
+  cmsVideos: OriginalVideoItem[];
+  products: Product[];
+  allCmsProducts: Product[];
+  overriddenBaseIds: Set<string>;
+  isCmsLoaded: boolean;
+  isAdminAuthenticated: boolean;
+  adminEmail: string;
+  usesEnvPasscode: boolean;
+  authToken: string | null;
+  onOpenAdminLogin: () => void;
+  onOpenChangePassword: () => void;
+  onLogoutAdmin: () => void;
+  onSaveCmsVideo: (
+    item: OriginalVideoItem,
+    existingId?: string
+  ) => Promise<void>;
+  onDeleteCmsVideo: (videoId: string) => Promise<void>;
+  onReorderCmsVideos: (orderedIds: string[]) => Promise<void>;
+  onSaveCmsProduct: (
+    payload: Omit<Product, 'id'>,
+    existingId?: string
+  ) => Promise<void>;
+  onToggleCmsProductStatus: (product: Product) => Promise<void>;
+  onToggleCmsProductFeatured: (product: Product) => Promise<void>;
+  onDeleteOrRestoreCmsProduct: (
+    product: Product,
+    mode: 'hide' | 'restore'
+  ) => Promise<void>;
 }
 
 const VIDEO_FILTER_CATEGORIES: (CategoryId | 'todos')[] = [
@@ -108,10 +132,26 @@ export function PedagogicalTipsSection({
   requestedVideoId,
   onHandledVideoRequest,
   onAvailableVideoTipIdsChange,
+  cmsVideos,
+  products,
+  allCmsProducts,
+  overriddenBaseIds,
+  isCmsLoaded,
+  isAdminAuthenticated,
+  adminEmail,
+  usesEnvPasscode,
+  authToken,
+  onOpenAdminLogin,
+  onOpenChangePassword,
+  onLogoutAdmin,
+  onSaveCmsVideo,
+  onDeleteCmsVideo,
+  onReorderCmsVideos,
+  onSaveCmsProduct,
+  onToggleCmsProductStatus,
+  onToggleCmsProductFeatured,
+  onDeleteOrRestoreCmsProduct,
 }: PedagogicalTipsSectionProps) {
-  const [storedRecords, setStoredRecords] = useState<StoredVideoRecord[]>([]);
-  const [isLoadedFromDb, setIsLoadedFromDb] = useState(false);
-
   const [videoCategoryFilter, setVideoCategoryFilter] = useState<
     CategoryId | 'todos'
   >('todos');
@@ -122,92 +162,66 @@ export function PedagogicalTipsSection({
   const [editingVideo, setEditingVideo] =
     useState<ResolvedOriginalVideo | null>(null);
 
-  const objectUrlsRef = useRef<string[]>([]);
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  const loadStoredVideos = useCallback(async () => {
-    const records = await getAllStoredVideos();
-    setStoredRecords(records);
-    setIsLoadedFromDb(true);
-  }, []);
-
-  useEffect(() => {
-    void loadStoredVideos();
-  }, [loadStoredVideos]);
-
-  // Resolve ObjectURLs cleanly and revoke previous URLs on update/unmount
-  const resolvedStoredVideos = useMemo<ResolvedOriginalVideo[]>(() => {
-    objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
-    objectUrlsRef.current = [];
-
-    return storedRecords.map((rec) => {
-      let resolvedMediaUrl = rec.item.videoUrl;
-      let resolvedThumbnailUrl = rec.item.thumbnailUrl;
-
-      if (rec.videoBlob) {
-        resolvedMediaUrl = URL.createObjectURL(rec.videoBlob);
-        objectUrlsRef.current.push(resolvedMediaUrl);
-      }
-      if (rec.thumbnailBlob) {
-        resolvedThumbnailUrl = URL.createObjectURL(rec.thumbnailBlob);
-        objectUrlsRef.current.push(resolvedThumbnailUrl);
-      }
-
-      return {
-        ...rec.item,
-        resolvedMediaUrl,
-        resolvedThumbnailUrl,
-      };
-    });
-  }, [storedRecords]);
-
-  useEffect(() => {
-    return () => {
-      objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
-      objectUrlsRef.current = [];
-    };
-  }, []);
-
-  // Merge stored browser videos with any static ORIGINAL_VIDEOS (allowing stored overrides by id)
   const allVideos = useMemo<ResolvedOriginalVideo[]>(() => {
-    const storedMap = new Map<string, ResolvedOriginalVideo>();
-    resolvedStoredVideos.forEach((vid) => storedMap.set(vid.id, vid));
+    const serverMap = new Map<string, ResolvedOriginalVideo>();
+    cmsVideos.forEach((v) => {
+      serverMap.set(v.id, {
+        ...v,
+        resolvedMediaUrl: v.videoUrl,
+        resolvedThumbnailUrl: v.thumbnailUrl,
+      });
+    });
 
     const staticEntries: ResolvedOriginalVideo[] = ORIGINAL_VIDEOS.filter(
-      (item) => !storedMap.has(item.id)
+      (item) => !serverMap.has(item.id)
     ).map((item) => ({
       ...item,
       resolvedMediaUrl: item.videoUrl,
       resolvedThumbnailUrl: item.thumbnailUrl,
     }));
 
-    return [...resolvedStoredVideos, ...staticEntries];
-  }, [resolvedStoredVideos]);
+    return [...serverMap.values(), ...staticEntries];
+  }, [cmsVideos]);
+
+  // Public gallery shows ONLY published videos (featured videos first, preserving sort order)
+  const publicVideos = useMemo(() => {
+    const published = allVideos.filter((v) => v.status !== 'draft');
+    return [...published].sort((a, b) => {
+      if (Boolean(a.featured) !== Boolean(b.featured)) {
+        return a.featured ? -1 : 1;
+      }
+      return 0;
+    });
+  }, [allVideos]);
 
   useEffect(() => {
-    const tipIds = allVideos
+    const tipIds = publicVideos
       .map((v) => v.relatedTipId)
       .filter((id): id is string => Boolean(id));
     onAvailableVideoTipIdsChange?.(tipIds);
-  }, [allVideos, onAvailableVideoTipIdsChange]);
+  }, [publicVideos, onAvailableVideoTipIdsChange]);
 
   const filteredVideos = useMemo(() => {
-    if (videoCategoryFilter === 'todos') return allVideos;
-    return allVideos.filter((v) => v.categoryId === videoCategoryFilter);
-  }, [allVideos, videoCategoryFilter]);
+    if (videoCategoryFilter === 'todos') return publicVideos;
+    return publicVideos.filter((v) => v.categoryId === videoCategoryFilter);
+  }, [publicVideos, videoCategoryFilter]);
 
   const activeVideo = useMemo(() => {
-    if (allVideos.length === 0) return null;
+    if (publicVideos.length === 0) return null;
     return (
       filteredVideos.find((v) => v.id === activeVideoId) ??
-      allVideos.find((v) => v.id === activeVideoId) ??
+      publicVideos.find((v) => v.id === activeVideoId) ??
       filteredVideos[0] ??
-      allVideos[0]
+      publicVideos[0]
     );
-  }, [allVideos, filteredVideos, activeVideoId]);
+  }, [publicVideos, filteredVideos, activeVideoId]);
 
   useEffect(() => {
     if (!requestedVideoId) return;
-    const target = allVideos.find(
+    const target = publicVideos.find(
       (v) => v.id === requestedVideoId || v.relatedTipId === requestedVideoId
     );
     if (target) {
@@ -216,52 +230,45 @@ export function PedagogicalTipsSection({
       setAutoPlaySignal((n) => n + 1);
     }
     onHandledVideoRequest?.();
-  }, [requestedVideoId, allVideos, onHandledVideoRequest]);
+  }, [requestedVideoId, publicVideos, onHandledVideoRequest]);
 
   const handleSaveVideo = async (payload: VideoSavePayload) => {
-    const existingRecord = payload.existingId
-      ? storedRecords.find((r) => r.id === payload.existingId)
-      : undefined;
-
-    const finalVideoBlob = payload.keepExistingVideoBlob
-      ? existingRecord?.videoBlob
-      : payload.videoBlob;
-
-    const finalThumbnailBlob = payload.keepExistingThumbnailBlob
-      ? existingRecord?.thumbnailBlob
-      : payload.thumbnailBlob;
-
-    const itemToSave: OriginalVideoItem = {
-      ...payload.item,
-      intrinsicWidth:
-        payload.item.intrinsicWidth ?? existingRecord?.item.intrinsicWidth,
-      intrinsicHeight:
-        payload.item.intrinsicHeight ?? existingRecord?.item.intrinsicHeight,
-      durationSeconds:
-        payload.item.durationSeconds ?? existingRecord?.item.durationSeconds,
-      durationLabel:
-        payload.item.durationLabel ?? existingRecord?.item.durationLabel,
-    };
-
-    await saveStoredVideo({
-      id: itemToSave.id,
-      item: itemToSave,
-      videoBlob: finalVideoBlob,
-      thumbnailBlob: finalThumbnailBlob,
-    });
-
-    await loadStoredVideos();
+    await onSaveCmsVideo(payload.item, payload.existingId);
     setVideoCategoryFilter('todos');
-    setActiveVideoId(itemToSave.id);
+    setActiveVideoId(payload.item.id);
   };
 
   const handleDeleteVideo = async (videoId: string) => {
-    await deleteStoredVideo(videoId);
-    const updated = await getAllStoredVideos();
-    setStoredRecords(updated);
+    await onDeleteCmsVideo(videoId);
     if (activeVideoId === videoId) {
-      setActiveVideoId(updated[0]?.id ?? ORIGINAL_VIDEOS[0]?.id ?? null);
+      setActiveVideoId(null);
     }
+  };
+
+  const handleToggleVideoStatus = async (video: ResolvedOriginalVideo) => {
+    const nextStatus = video.status === 'draft' ? 'published' : 'draft';
+    await onSaveCmsVideo({ ...video, status: nextStatus }, video.id);
+  };
+
+  const handleToggleVideoFeatured = async (video: ResolvedOriginalVideo) => {
+    await onSaveCmsVideo({ ...video, featured: !video.featured }, video.id);
+  };
+
+  const handleMoveVideo = async (
+    videoId: string,
+    direction: 'up' | 'down'
+  ) => {
+    const ids = allVideos.map((v) => v.id);
+    const index = ids.indexOf(videoId);
+    if (index < 0) return;
+    const swapIndex = direction === 'up' ? index - 1 : index + 1;
+    if (swapIndex < 0 || swapIndex >= ids.length) return;
+    const reordered = [...ids];
+    [reordered[index], reordered[swapIndex]] = [
+      reordered[swapIndex],
+      reordered[index],
+    ];
+    await onReorderCmsVideos(reordered);
   };
 
   const handleSelectVideoFromGrid = (video: ResolvedOriginalVideo) => {
@@ -272,7 +279,7 @@ export function PedagogicalTipsSection({
   };
 
   const handleWatchVideoForTip = (tipId: string) => {
-    const match = allVideos.find((v) => v.relatedTipId === tipId);
+    const match = publicVideos.find((v) => v.relatedTipId === tipId);
     if (!match) return;
     setVideoCategoryFilter('todos');
     setActiveVideoId(match.id);
@@ -287,11 +294,8 @@ export function PedagogicalTipsSection({
     : undefined;
 
   const activeLinkedProduct = activeVideo?.relatedProductCodes[0]
-    ? PRODUCTS.find((p) => p.code === activeVideo.relatedProductCodes[0])
+    ? products.find((p) => p.code === activeVideo.relatedProductCodes[0])
     : undefined;
-
-  const isStoredInBrowser = (id: string) =>
-    storedRecords.some((rec) => rec.id === id);
 
   return (
     <section
@@ -299,7 +303,6 @@ export function PedagogicalTipsSection({
       aria-labelledby="consejos-heading"
       className="relative overflow-hidden py-14 lg:py-20 bg-gradient-to-b from-[#FDFBF6] via-[#FAF6EE] to-[#FDFBF6] border-b border-[#E6DDCE]"
     >
-      {/* Soft warm pastel organic washes */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[#FCECA8]/35 blur-3xl"
@@ -310,7 +313,7 @@ export function PedagogicalTipsSection({
       />
 
       <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-        {/* PART 1: GALERÍA DE VIDEOS ORIGINALES LUDOKITS */}
+        {/* PART 1: ESPACIO DE GRABACIÓN Y GALERÍA DE VIDEOS ORIGINALES LUDOKITS */}
         <div id="videos-consejos" className="scroll-mt-24">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8">
             <div className="max-w-2xl">
@@ -369,24 +372,70 @@ export function PedagogicalTipsSection({
                 />
               </a>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingVideo(null);
-                  setIsUploadModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[42px] cursor-pointer shadow-xs"
-              >
-                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Subir video</span>
-              </button>
+              {isAdminAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingVideo(null);
+                    setIsUploadModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[42px] cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Subir video</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenAdminLogin}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-[#3B5241] bg-[#F1F8F0] hover:bg-[#E1EFE0] border border-[#B6CEB2] rounded-lg transition-colors whitespace-nowrap shrink-0 min-h-[42px] cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>CMS administradora</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* EMPTY STATE: Zero demo or stock videos — authentic ready space for Luisa's files */}
-          {isLoadedFromDb && allVideos.length === 0 && (
+          {/* OWNER-ONLY INTEGRATED CMS STUDIO PANEL */}
+          {isAdminAuthenticated && authToken && (
+            <CmsWorkspacePanel
+              ownerEmail={adminEmail}
+              usesEnvPasscode={usesEnvPasscode}
+              videos={allVideos}
+              products={allCmsProducts}
+              overriddenBaseIds={overriddenBaseIds}
+              onOpenNewVideo={() => {
+                setEditingVideo(null);
+                setIsUploadModalOpen(true);
+              }}
+              onEditVideo={(video) => {
+                setEditingVideo(video);
+                setIsUploadModalOpen(true);
+              }}
+              onToggleVideoStatus={handleToggleVideoStatus}
+              onToggleVideoFeatured={handleToggleVideoFeatured}
+              onMoveVideo={handleMoveVideo}
+              onDeleteVideo={handleDeleteVideo}
+              onOpenNewProduct={() => {
+                setEditingProduct(null);
+                setIsProductModalOpen(true);
+              }}
+              onEditProduct={(product) => {
+                setEditingProduct(product);
+                setIsProductModalOpen(true);
+              }}
+              onToggleProductStatus={onToggleCmsProductStatus}
+              onToggleProductFeatured={onToggleCmsProductFeatured}
+              onDeleteOrRestoreProduct={onDeleteOrRestoreCmsProduct}
+              onOpenChangePassword={onOpenChangePassword}
+              onLogout={onLogoutAdmin}
+            />
+          )}
+
+          {/* PUBLIC EMPTY STATE (Zero demo/stock videos, owner-only upload controls) */}
+          {isCmsLoaded && publicVideos.length === 0 && (
             <div className="relative overflow-hidden rounded-3xl border border-[#D9C7B4]/90 bg-[#FDFBF6] p-6 sm:p-10 shadow-xs">
-              {/* Gentle pastel corner accents */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full bg-[#F8D8DD]/45 blur-2xl"
@@ -399,30 +448,45 @@ export function PedagogicalTipsSection({
               <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 <div className="lg:col-span-7 space-y-4">
                   <p className="text-xs font-semibold text-[#3B5241]">
-                    Espacio preparado para tus grabaciones
+                    Espacio de grabación LudoKits
                   </p>
                   <h3
                     className="font-editorial text-2xl sm:text-3xl font-semibold text-[#2D312C]"
                     style={{ textWrap: 'balance' }}
                   >
-                    Tu galería está lista para mostrar los videos reales de LudoKits
+                    {isAdminAuthenticated
+                      ? 'Sube tu primer video publicado desde tu CMS'
+                      : 'Muy pronto compartiremos nuestras grabaciones reales'}
                   </h3>
                   <p className="text-sm sm:text-base text-[#33352F]/80 leading-relaxed max-w-xl">
-                    Aún no hay videos cargados. Sube tus propios archivos desde el celular o computador y la galería respetará automáticamente cada formato original, incluidos videos verticales 9:16, con miniatura y controles de reproducción.
+                    {isAdminAuthenticated
+                      ? 'Esta vista muestra al público únicamente los videos con estado Publicado. Sube un archivo MP4, MOV o WebM (vertical 9:16 u horizontal 16:9) o cambia un borrador a Publicado.'
+                      : 'Este espacio está reservado exclusivamente para los videos originales creados por LudoKits en formato vertical y horizontal sin recortes.'}
                   </p>
 
                   <div className="pt-2 flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingVideo(null);
-                        setIsUploadModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] rounded-xl transition-colors min-h-[46px] cursor-pointer shadow-xs"
-                    >
-                      <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>Subir mi primer video</span>
-                    </button>
+                    {isAdminAuthenticated ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVideo(null);
+                          setIsUploadModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] rounded-xl transition-colors min-h-[46px] cursor-pointer shadow-xs"
+                      >
+                        <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Subir primer video</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onOpenAdminLogin}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#3B5241] bg-[#F1F8F0] hover:bg-[#E1EFE0] border border-[#B6CEB2] rounded-xl transition-colors min-h-[44px] cursor-pointer"
+                      >
+                        <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Ingresar como administradora para publicar</span>
+                      </button>
+                    )}
 
                     <span className="text-xs text-[#33352F]/70">
                       Formatos MP4, MOV y WebM · Vertical 9:16 y horizontal 16:9
@@ -430,7 +494,6 @@ export function PedagogicalTipsSection({
                   </div>
                 </div>
 
-                {/* Clean pastel frame-format showcase (no fake video/stock imagery) */}
                 <div
                   aria-hidden="true"
                   className="lg:col-span-5 flex items-end justify-center gap-4 py-2"
@@ -485,10 +548,9 @@ export function PedagogicalTipsSection({
             </div>
           )}
 
-          {/* POPULATED GALLERY STATE */}
-          {allVideos.length > 0 && (
+          {/* POPULATED PUBLIC GALLERY STATE */}
+          {publicVideos.length > 0 && (
             <div className="space-y-8">
-              {/* Pastel Category Filter Tabs */}
               <div
                 role="tablist"
                 aria-label="Filtrar videos por habilidad"
@@ -517,7 +579,7 @@ export function PedagogicalTipsSection({
                           activeVideo &&
                           activeVideo.categoryId !== catId
                         ) {
-                          const match = allVideos.find(
+                          const match = publicVideos.find(
                             (v) => v.categoryId === catId
                           );
                           if (match) setActiveVideoId(match.id);
@@ -540,10 +602,10 @@ export function PedagogicalTipsSection({
               {filteredVideos.length === 0 ? (
                 <div className="p-8 rounded-2xl border border-[#D9C7B4] bg-[#FDFBF6] text-center space-y-3">
                   <p className="font-editorial text-lg font-semibold text-[#2D312C]">
-                    Todavía no hay videos en esta categoría
+                    Todavía no hay videos publicados en esta categoría
                   </p>
                   <p className="text-sm text-[#33352F]/75">
-                    Cambia de pestaña o sube un video nuevo asignándolo a esta área pedagógica.
+                    Cambia de pestaña para explorar las grabaciones disponibles.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                     <button
@@ -553,22 +615,23 @@ export function PedagogicalTipsSection({
                     >
                       Ver todos los videos
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingVideo(null);
-                        setIsUploadModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] rounded-lg transition-colors min-h-[42px] cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" aria-hidden="true" />
-                      <span>Subir video</span>
-                    </button>
+                    {isAdminAuthenticated && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVideo(null);
+                          setIsUploadModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] rounded-lg transition-colors min-h-[42px] cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        <span>Subir video</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
                 <>
-                  {/* Active Video Stage */}
                   {activeVideo && (
                     <div
                       id="reproductor-ludokits"
@@ -583,7 +646,6 @@ export function PedagogicalTipsSection({
 
                       <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between gap-6">
                         <div className="space-y-4">
-                          {/* Unboxed metadata with middots (Zero-pill discipline) */}
                           <div className="flex flex-wrap items-center gap-2 text-xs text-[#33352F]/75">
                             <CategoryIcon
                               categoryId={activeVideo.categoryId}
@@ -617,7 +679,6 @@ export function PedagogicalTipsSection({
                             </p>
                           </div>
 
-                          {/* Linked LudoKits Material Card */}
                           {activeLinkedProduct && (
                             <div className="p-3.5 rounded-2xl bg-[#FAF7EE] border border-[#D9C7B4]/80 space-y-3">
                               <div className="flex items-center gap-3">
@@ -675,21 +736,23 @@ export function PedagogicalTipsSection({
                           )}
                         </div>
 
-                        {/* Quick Update / Replace Controls */}
-                        <div className="pt-4 border-t border-[#D9C7B4]/70 flex flex-wrap items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingVideo(activeVideo);
-                              setIsUploadModalOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#2D312C] bg-[#F4F0E8] hover:bg-[#E6DDCE] border border-[#D9C7B4] rounded-lg transition-colors min-h-[40px] whitespace-nowrap cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5 text-[#3B5241]" aria-hidden="true" />
-                            <span>Editar o reemplazar</span>
-                          </button>
+                        {isAdminAuthenticated && (
+                          <div className="pt-4 border-t border-[#D9C7B4]/70 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingVideo(activeVideo);
+                                setIsUploadModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#2D312C] bg-[#F4F0E8] hover:bg-[#E6DDCE] border border-[#D9C7B4] rounded-lg transition-colors min-h-[40px] whitespace-nowrap cursor-pointer"
+                            >
+                              <Pencil
+                                className="w-3.5 h-3.5 text-[#3B5241]"
+                                aria-hidden="true"
+                              />
+                              <span>Editar o reemplazar</span>
+                            </button>
 
-                          {isStoredInBrowser(activeVideo.id) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -698,10 +761,10 @@ export function PedagogicalTipsSection({
                               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#9E4758] hover:bg-[#FFF3F5] border border-transparent hover:border-[#F2C3CC] rounded-lg transition-colors min-h-[40px] whitespace-nowrap cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Quitar</span>
+                              <span>Eliminar</span>
                             </button>
-                          )}
-                        </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -743,7 +806,6 @@ export function PedagogicalTipsSection({
                                 : 'border-[#D9C7B4]/85 hover:border-[#3B5241]/60 hover:-translate-y-0.5 shadow-xs'
                             }`}
                           >
-                            {/* Native Proportion Thumbnail Frame (9:16 vertical, 4:5, 1:1, 16:9) */}
                             <button
                               type="button"
                               onClick={() => handleSelectVideoFromGrid(video)}
@@ -803,7 +865,6 @@ export function PedagogicalTipsSection({
                             </button>
 
                             <div className="p-4 space-y-2.5">
-                              {/* Clean unboxed metadata */}
                               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#33352F]/75">
                                 <CategoryIcon
                                   categoryId={video.categoryId}
@@ -829,18 +890,20 @@ export function PedagogicalTipsSection({
                                   {isActive ? 'Reproduciendo ahora' : 'Ver video'}
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingVideo(video);
-                                    setIsUploadModalOpen(true);
-                                  }}
-                                  aria-label={`Editar o reemplazar ${video.title}`}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-[#2D312C] bg-[#F4F0E8] hover:bg-[#E6DDCE] rounded-lg transition-colors cursor-pointer min-h-[34px]"
-                                >
-                                  <Pencil className="w-3 h-3" aria-hidden="true" />
-                                  <span>Reemplazar</span>
-                                </button>
+                                {isAdminAuthenticated && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingVideo(video);
+                                      setIsUploadModalOpen(true);
+                                    }}
+                                    aria-label={`Editar o reemplazar ${video.title}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-[#2D312C] bg-[#F4F0E8] hover:bg-[#E6DDCE] rounded-lg transition-colors cursor-pointer min-h-[34px]"
+                                  >
+                                    <Pencil className="w-3 h-3" aria-hidden="true" />
+                                    <span>Editar</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </article>
@@ -883,7 +946,9 @@ export function PedagogicalTipsSection({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             {PEDAGOGICAL_TIPS.map((tip) => {
               const category = CATEGORIES.find((c) => c.id === tip.categoryId);
-              const hasVideo = allVideos.some((v) => v.relatedTipId === tip.id);
+              const hasVideo = publicVideos.some(
+                (v) => v.relatedTipId === tip.id
+              );
 
               return (
                 <article
@@ -961,15 +1026,32 @@ export function PedagogicalTipsSection({
         </div>
       </div>
 
-      <VideoUploadModal
-        isOpen={isUploadModalOpen}
-        editingVideo={editingVideo}
-        onClose={() => {
-          setIsUploadModalOpen(false);
-          setEditingVideo(null);
-        }}
-        onSave={handleSaveVideo}
-      />
+      {isAdminAuthenticated && authToken && (
+        <>
+          <VideoUploadModal
+            isOpen={isUploadModalOpen}
+            editingVideo={editingVideo}
+            authToken={authToken}
+            products={products}
+            onClose={() => {
+              setIsUploadModalOpen(false);
+              setEditingVideo(null);
+            }}
+            onSave={handleSaveVideo}
+          />
+
+          <ProductCmsModal
+            isOpen={isProductModalOpen}
+            editingProduct={editingProduct}
+            authToken={authToken}
+            onClose={() => {
+              setIsProductModalOpen(false);
+              setEditingProduct(null);
+            }}
+            onSaveProduct={onSaveCmsProduct}
+          />
+        </>
+      )}
     </section>
   );
 }

@@ -1,21 +1,23 @@
 import { useState } from 'react';
 import { Check, Eye, MessageCircle, ShoppingCart } from 'lucide-react';
-import { BRAND_INFO, PRODUCTS } from '../data/catalog';
+import { BRAND_INFO, PRODUCTS as STATIC_PRODUCTS } from '../data/catalog';
 import { Product } from '../types/catalog';
 import { buildProductWhatsAppUrl, formatCOP } from '../utils/whatsapp';
 import { ProductImage } from './ProductImage';
 
 interface FeaturedKitsSectionProps {
+  products?: Product[];
   onSelectProduct: (product: Product) => void;
   onAddToInquiry: (product: Product) => void;
 }
 
 export function FeaturedKitsSection({
+  products = STATIC_PRODUCTS,
   onSelectProduct,
   onAddToInquiry,
 }: FeaturedKitsSectionProps) {
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
-  const featuredKits = PRODUCTS.filter((p) => p.isFeaturedKit);
+  const featuredKits = products.filter((p) => p.isFeaturedKit);
 
   const handleQuickAdd = (kit: Product) => {
     onAddToInquiry(kit);
