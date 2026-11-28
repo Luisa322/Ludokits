@@ -1,4 +1,4 @@
-import { CategoryInfo, FaqItem, Product } from '../types/catalog';
+import type { CategoryInfo, FaqItem, Product } from '../types/catalog';
 
 export const BRAND_INFO = {
   name: 'LudoKits',
@@ -7,17 +7,17 @@ export const BRAND_INFO = {
   founder: 'Luisa Nieto',
   founderFullName: 'Luisa Fernanda Nieto Mendoza',
   founderTitle: 'Licenciada en Pedagogía Infantil · Más de 10 años de experiencia',
-  whatsappDisplay: '322 289 6693',
-  whatsappInternational: '+57 322 289 6693',
+  whatsappDisplay: '300 970 4317',
+  whatsappInternational: '+57 300 970 4317',
   instagramHandle: '@ludo.kits',
   instagramUrl: 'https://www.instagram.com/ludo.kits/',
   tiktokHandle: '@ludokits',
   tiktokUrl: 'https://www.tiktok.com/@ludokits',
   paymentMethods: [
-    'Efectivo',
+    'Pasarela en línea (Tarjetas, PSE, Nequi y Bancolombia)',
+    'Nequi / Daviplata (llave / cuenta)',
     'Transferencia bancaria',
-    'Nequi (llave / cuenta)',
-    'Daviplata (llave / cuenta)',
+    'Efectivo',
   ],
   shippingPolicy: 'El costo de envío depende de la ciudad de destino.',
 };
@@ -957,13 +957,13 @@ export const FAQS: FaqItem[] = [
     id: 'como-comprar',
     question: '¿Cómo realizo una compra en LudoKits?',
     answer:
-      'Anota el código de referencia de los productos que te interesan (o agrégalos a tu lista de consulta) y haz clic en "Consultar por WhatsApp" al +57 322 289 6693. Allí confirmamos disponibilidad inmediata, resolvemos tus dudas pedagógicas sobre la edad recomendada y coordinamos el pago y el envío.',
+      'Agrega los productos que deseas a "Mi coche de compras" y haz clic en "Ir a pagar" para completar tu pedido en línea (tarjeta, PSE, Nequi o transferencia), o elige "Consultar por WhatsApp" al +57 300 970 4317 para recibir asesoría personalizada.',
   },
   {
     id: 'metodos-pago',
     question: '¿Qué métodos de pago aceptan?',
     answer:
-      'Aceptamos pago en efectivo, transferencia bancaria y pagos por tu llave Nequi o Daviplata al número 322 289 6693. La cuenta aparece a nombre de Luisa Fernanda Nieto Mendoza.',
+      'Aceptamos pagos en línea mediante pasarela Wompi (tarjetas débito/crédito, PSE, Nequi y Botón Bancolombia), transferencia bancaria, efectivo y pagos directos por Nequi o Daviplata al número 300 970 4317 (titular: Luisa Fernanda Nieto Mendoza).',
   },
   {
     id: 'envios',

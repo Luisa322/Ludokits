@@ -31,7 +31,7 @@ export function PurchaseAndFaqSection() {
                     ¿Cómo realizo la compra?
                   </h3>
                   <p className="mt-1 text-sm text-[#33352F]/80 leading-relaxed">
-                    Anota el código del producto o agrégalo a tu lista de consulta y confirma disponibilidad directamente por WhatsApp al{' '}
+                    Agrega tus materiales a «Mi coche de compras» y haz clic en «Ir a pagar» para pagar en línea con Wompi, Nequi, Daviplata o transferencia, o escríbenos por WhatsApp al{' '}
                     <span className="font-semibold text-[#33352F] tabular-nums">
                       {BRAND_INFO.whatsappDisplay}
                     </span>

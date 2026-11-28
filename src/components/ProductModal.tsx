@@ -379,7 +379,7 @@ export function ProductModal({
             </div>
 
             <p className="text-xs text-[#33352F]/70 leading-relaxed">
-              Compra directa por WhatsApp (+57 322 289 6693). Pagos por transferencia bancaria, efectivo, Nequi o Daviplata. El costo de envío depende de tu ciudad de destino.
+              Compra directa por WhatsApp (+57 300 970 4317). Pagos por transferencia bancaria, efectivo, Nequi o Daviplata. El costo de envío depende de tu ciudad de destino.
             </p>
           </div>
         </div>

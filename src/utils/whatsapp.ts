@@ -1,6 +1,6 @@
 import { InquiryItem, PriceVariant, Product } from '../types/catalog';
 
-export const WHATSAPP_NUMBER = '573222896693';
+export const WHATSAPP_NUMBER = '573009704317';
 
 export function formatCOP(amount: number): string {
   const formattedNumber = Math.round(amount)

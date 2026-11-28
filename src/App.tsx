@@ -8,6 +8,7 @@ import { AboutModal, AboutTabId } from './components/AboutModal';
 import { AboutSection } from './components/AboutSection';
 import { AlliancesSection } from './components/AlliancesSection';
 import { CatalogSection } from './components/CatalogSection';
+import { CheckoutModal } from './components/CheckoutModal';
 import { ContactSection } from './components/ContactSection';
 import { FeaturedKitsSection } from './components/FeaturedKitsSection';
 import { Footer } from './components/Footer';
@@ -36,11 +37,35 @@ export default function App() {
   const [requestedVideoId, setRequestedVideoId] = useState<string | null>(null);
   const [availableVideoTipIds, setAvailableVideoTipIds] = useState<string[]>([]);
   const [isInquiryOpen, setIsInquiryOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [returningTransactionId, setReturningTransactionId] = useState<string | null>(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [aboutTab, setAboutTab] = useState<AboutTabId>('historia');
   const [contactProfile, setContactProfile] = useState<
     'familia' | 'alianza' | 'profesional'
   >('familia');
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const wompiTxId = params.get('id');
+      const wompiRef = params.get('wompi_ref');
+      if (wompiTxId && /^[a-zA-Z0-9_-]{4,80}$/.test(wompiTxId)) {
+        setReturningTransactionId(wompiTxId);
+        setIsCheckoutOpen(true);
+      }
+      if (wompiTxId || wompiRef) {
+        params.delete('id');
+        params.delete('wompi_ref');
+        params.delete('env');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, document.title, nextUrl);
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+  }, []);
 
   const [inquiryItems, setInquiryItems] = useState<InquiryItem[]>(() => {
     try {
@@ -236,9 +261,22 @@ export default function App() {
         isOpen={isInquiryOpen}
         items={inquiryItems}
         onClose={() => setIsInquiryOpen(false)}
+        onOpenCheckout={() => {
+          setIsInquiryOpen(false);
+          setIsCheckoutOpen(true);
+        }}
         onUpdateQuantity={handleUpdateQuantity}
         onRemoveItem={handleRemoveItem}
         onClearAll={handleClearAll}
+      />
+
+      <CheckoutModal
+        isOpen={isCheckoutOpen}
+        items={inquiryItems}
+        returningTransactionId={returningTransactionId}
+        onClose={() => setIsCheckoutOpen(false)}
+        onOrderCompleted={handleClearAll}
+        onClearReturningTransaction={() => setReturningTransactionId(null)}
       />
     </div>
   );

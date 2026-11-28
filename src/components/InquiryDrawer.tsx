@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { MessageCircle, Minus, Plus, Trash2, X } from 'lucide-react';
+import { CreditCard, MessageCircle, Minus, Plus, Trash2, X } from 'lucide-react';
 import { InquiryItem } from '../types/catalog';
 import { buildInquiryListWhatsAppUrl, formatCOP } from '../utils/whatsapp';
 import { ProductImage } from './ProductImage';
@@ -8,6 +8,7 @@ interface InquiryDrawerProps {
   isOpen: boolean;
   items: InquiryItem[];
   onClose: () => void;
+  onOpenCheckout: () => void;
   onUpdateQuantity: (key: string, delta: number) => void;
   onRemoveItem: (key: string) => void;
   onClearAll: () => void;
@@ -17,6 +18,7 @@ export function InquiryDrawer({
   isOpen,
   items,
   onClose,
+  onOpenCheckout,
   onUpdateQuantity,
   onRemoveItem,
   onClearAll,
@@ -59,10 +61,10 @@ export function InquiryDrawer({
               id="inquiry-drawer-title"
               className="font-editorial text-xl font-semibold text-[#33352F]"
             >
-              Mi lista de consulta
+              Mi coche de compras
             </h2>
             <p className="text-xs text-[#33352F]/70 mt-0.5">
-              Confirma disponibilidad y coordina tu pedido por WhatsApp
+              Paga en línea o coordina tu pedido por WhatsApp
             </p>
           </div>
           <button
@@ -191,18 +193,27 @@ export function InquiryDrawer({
                 </span>
               </div>
               <p className="text-xs text-[#33352F]/70 leading-relaxed">
-                El envío depende de tu ciudad de destino. Pagos disponibles por efectivo, transferencia bancaria, Nequi o Daviplata (Luisa Fernanda Nieto Mendoza).
+                El costo de envío se calcula según tu ciudad al ir a pagar. Aceptamos Wompi (tarjetas, PSE, Nequi, Bancolombia), transferencia y Daviplata ({`Luisa Fernanda Nieto Mendoza`}).
               </p>
 
               <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenCheckout}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-[#FDFBF6] bg-[#3B5241] hover:bg-[#2D312C] transition-colors rounded-lg min-h-[46px] cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" aria-hidden="true" />
+                  <span>Ir a pagar</span>
+                </button>
+
                 <a
                   href={buildInquiryListWhatsAppUrl(items)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-[#FAF9F6] bg-[#33352F] hover:bg-[#4A5A46] transition-colors rounded-lg min-h-[46px]"
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#2D312C] bg-[#FAF9F6] hover:bg-[#E6DDCE] border border-[#D9C7B4] transition-colors rounded-lg min-h-[44px]"
                 >
-                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  <span>Enviar consulta por WhatsApp</span>
+                  <MessageCircle className="w-4 h-4 text-[#3B5241]" aria-hidden="true" />
+                  <span>Consultar por WhatsApp</span>
                 </a>
 
                 <button
@@ -210,7 +221,7 @@ export function InquiryDrawer({
                   onClick={onClearAll}
                   className="w-full py-2 text-xs font-medium text-[#33352F]/70 hover:text-[#33352F] cursor-pointer"
                 >
-                  Vaciar lista
+                  Vaciar coche
                 </button>
               </div>
             </>

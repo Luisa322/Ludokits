@@ -272,7 +272,7 @@ export function ContactSection({
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-[#FAF9F6] bg-[#4A5A46] hover:bg-[#33352F] transition-colors rounded-lg min-h-[42px]"
                   >
                     <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                    <span>Abrir WhatsApp (+57 322 289 6693)</span>
+                    <span>Abrir WhatsApp (+57 300 970 4317)</span>
                   </a>
                 </div>
               )}
