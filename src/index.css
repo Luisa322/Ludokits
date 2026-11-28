@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --color-cream: #F4F0E8;
+  --color-cream-light: #FDFBF6;
+  --color-beige: #E6DDCE;
+  --color-sage: #A8B5A0;
+  --color-sage-soft: #CFE0CC;
+  --color-sage-deep: #3B5241;
+  --color-sand: #D9C7B4;
+  --color-butter: #FCECA8;
+  --color-peach: #FAD4BC;
+  --color-rose: #F8D8DD;
+  --color-sky: #D3E7F5;
+  --color-graphite: #33352F;
+  --color-warm-white: #FAF9F6;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    color: #33352F;
+    background-color: #FDFBF6;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-display);
+  }
+}
+
+@keyframes ludoFadeInUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ludoFloatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0);
+  }
+}
+
+@keyframes ludoFloatGentle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) rotate(3deg);
+  }
+}
+
+.animate-enter {
+  animation: ludoFadeInUp 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-enter-delay-1 {
+  animation: ludoFadeInUp 520ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+}
+
+.animate-enter-delay-2 {
+  animation: ludoFadeInUp 540ms cubic-bezier(0.16, 1, 0.3, 1) 170ms both;
+}
+
+.animate-float-slow {
+  animation: ludoFloatSlow 7s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: ludoFloatGentle 8.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-enter,
+  .animate-enter-delay-1,
+  .animate-enter-delay-2,
+  .animate-float-slow,
+  .animate-float-gentle {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

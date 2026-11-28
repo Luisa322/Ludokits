@@ -1,0 +1,6 @@
+{
+  "name": "LudoKits — Material Didáctico y Kits Educativos",
+  "description": "Tienda virtual y catálogo pedagógico de LudoKits: materiales didácticos, estimulación sensorial, motricidad fina, pensamiento lógico, acompañamiento terapéutico y alianzas institucionales en Colombia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
