@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { ArrowUpRight, BookOpen, MessageCircle, Play, X } from 'lucide-react';
-import { BRAND_INFO, CATEGORIES, PRODUCTS as STATIC_PRODUCTS } from '../data/catalog';
+import { BRAND_INFO, CATEGORIES, PRODUCTS } from '../data/catalog';
 import { PedagogicalTip, Product } from '../types/catalog';
 import { buildGeneralWhatsAppUrl, formatCOP } from '../utils/whatsapp';
 import { CategoryIcon } from './CategoryIcon';
@@ -8,7 +8,6 @@ import { ProductImage } from './ProductImage';
 
 interface TipArticleModalProps {
   tip: PedagogicalTip | null;
-  products?: Product[];
   onClose: () => void;
   onSelectProduct: (product: Product) => void;
   onWatchRelatedVideo?: (tipId: string) => void;
@@ -16,7 +15,6 @@ interface TipArticleModalProps {
 
 export function TipArticleModal({
   tip,
-  products = STATIC_PRODUCTS,
   onClose,
   onSelectProduct,
   onWatchRelatedVideo,
@@ -35,9 +33,9 @@ export function TipArticleModal({
   const relatedProducts = useMemo(() => {
     if (!tip) return [];
     return tip.relatedProductCodes
-      .map((code) => products.find((product) => product.code === code))
+      .map((code) => PRODUCTS.find((product) => product.code === code))
       .filter((product): product is Product => Boolean(product));
-  }, [tip, products]);
+  }, [tip]);
 
   if (!tip) return null;
 

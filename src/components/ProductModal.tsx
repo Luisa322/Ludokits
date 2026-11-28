@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BookOpen, Check, MessageCircle, Plus, X } from 'lucide-react';
-import { BRAND_INFO, CATEGORIES, PRODUCTS as STATIC_PRODUCTS } from '../data/catalog';
+import { BRAND_INFO, CATEGORIES, PRODUCTS } from '../data/catalog';
 import { PriceVariant, Product } from '../types/catalog';
 import { buildProductWhatsAppUrl, formatCOP } from '../utils/whatsapp';
 import { CategoryIcon } from './CategoryIcon';
@@ -8,7 +8,6 @@ import { ProductImage } from './ProductImage';
 
 interface ProductModalProps {
   product: Product | null;
-  products?: Product[];
   onClose: () => void;
   onSelectProduct?: (product: Product) => void;
   onAddToInquiry: (
@@ -20,7 +19,6 @@ interface ProductModalProps {
 
 export function ProductModal({
   product,
-  products = STATIC_PRODUCTS,
   onClose,
   onSelectProduct,
   onAddToInquiry,
@@ -52,12 +50,10 @@ export function ProductModal({
 
   const relatedProducts = useMemo(() => {
     if (!product) return [];
-    return products
-      .filter(
-        (item) => item.id !== product.id && item.category === product.category
-      )
-      .slice(0, 2);
-  }, [product, products]);
+    return PRODUCTS.filter(
+      (item) => item.id !== product.id && item.category === product.category
+    ).slice(0, 2);
+  }, [product]);
 
   if (!product) return null;
 

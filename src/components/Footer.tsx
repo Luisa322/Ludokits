@@ -1,18 +1,11 @@
-import { Lock } from 'lucide-react';
 import { BRAND_INFO } from '../data/catalog';
 import { AboutTabId } from './AboutModal';
 
 interface FooterProps {
   onOpenAbout: (tab?: AboutTabId) => void;
-  onOpenCmsAccess?: () => void;
-  isAdminAuthenticated?: boolean;
 }
 
-export function Footer({
-  onOpenAbout,
-  onOpenCmsAccess,
-  isAdminAuthenticated = false,
-}: FooterProps) {
+export function Footer({ onOpenAbout }: FooterProps) {
   return (
     <footer className="bg-[#33352F] text-[#FAF9F6]/90 py-12">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -92,22 +85,6 @@ export function Footer({
               <li>Instagram: {BRAND_INFO.instagramHandle}</li>
               <li>TikTok: {BRAND_INFO.tiktokHandle}</li>
             </ul>
-            {onOpenCmsAccess && (
-              <div className="pt-3">
-                <button
-                  type="button"
-                  onClick={onOpenCmsAccess}
-                  className="inline-flex items-center gap-1.5 text-xs text-[#FAF9F6]/70 hover:text-[#FAF9F6] transition-colors cursor-pointer"
-                >
-                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {isAdminAuthenticated
-                      ? 'Ir al CMS activo'
-                      : 'Acceso administradora CMS'}
-                  </span>
-                </button>
-              </div>
-            )}
           </div>
         </div>
 

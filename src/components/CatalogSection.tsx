@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Check, Info, MessageCircle, Search, ShoppingCart, X } from 'lucide-react';
-import { CATEGORIES, PRODUCTS as STATIC_PRODUCTS } from '../data/catalog';
+import { CATEGORIES, PRODUCTS } from '../data/catalog';
 import { CategoryId, Product } from '../types/catalog';
 import { buildProductWhatsAppUrl, formatCOP } from '../utils/whatsapp';
 import { CategoryIcon } from './CategoryIcon';
 import { ProductImage } from './ProductImage';
 
 interface CatalogSectionProps {
-  products?: Product[];
   selectedCategory: CategoryId | 'todos';
   onCategoryChange: (category: CategoryId | 'todos') => void;
   onSelectProduct: (product: Product) => void;
@@ -90,7 +89,6 @@ const CATEGORY_THEMES: Record<CategoryId | 'todos', CategoryTheme> = {
 };
 
 export function CatalogSection({
-  products = STATIC_PRODUCTS,
   selectedCategory,
   onCategoryChange,
   onSelectProduct,
@@ -102,7 +100,7 @@ export function CatalogSection({
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    return products.filter((product) => {
+    return PRODUCTS.filter((product) => {
       const matchesCategory =
         selectedCategory === 'todos' || product.category === selectedCategory;
 
@@ -127,7 +125,7 @@ export function CatalogSection({
 
       return searchableText.includes(q);
     });
-  }, [products, searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory]);
 
   const groupedSections = useMemo(() => {
     const categoriesToRender =
@@ -219,7 +217,7 @@ export function CatalogSection({
               type="button"
               role="tab"
               aria-selected={selectedCategory === 'todos'}
-              aria-label={`Todas las categorías (${products.length} productos)`}
+              aria-label={`Todas las categorías (${PRODUCTS.length} productos)`}
               onClick={() => onCategoryChange('todos')}
               className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 min-h-[42px] cursor-pointer ${
                 selectedCategory === 'todos'
@@ -233,7 +231,7 @@ export function CatalogSection({
 
             {CATEGORIES.map((category) => {
               const isSelected = selectedCategory === category.id;
-              const categoryCount = products.filter(
+              const categoryCount = PRODUCTS.filter(
                 (p) => p.category === category.id
               ).length;
               const theme = CATEGORY_THEMES[category.id];
